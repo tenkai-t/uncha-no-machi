@@ -299,10 +299,21 @@ const DIAG_ROW = {};
 for (const k of ["hero","merchant","boy","waitress","knight","umbrella"])
   DIAG_ROW[k] = { downright: 0, downleft: 1, upright: 2, upleft: 3 };
 /* 移動ベクトルから8方向の向きを決める（角度の8分割） */
+const DIR8 = ["right", "downright", "down", "downleft", "left", "upleft", "up", "upright"];
 function dir8(vx, vy) {
   const a = Math.atan2(vy, vx);              // 0=右、時計回り
   const sector = Math.round(a / (Math.PI / 4));
-  return ["right", "downright", "down", "downleft", "left", "upleft", "up", "upright"][(sector + 8) % 8];
+  return DIR8[(sector + 8) % 8];
+}
+/* 向きのぶれ防止: 現在の向きの中心から30度以内は向きを変えない
+   （通常の境界22.5度に7.5度の余裕。斜め下で左右に細かく切り替わるのを防ぐ） */
+function dir8Hyst(vx, vy, current) {
+  const idx = DIR8.indexOf(current);
+  if (idx < 0) return dir8(vx, vy);
+  let diff = Math.atan2(vy, vx) - idx * Math.PI / 4;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return Math.abs(diff) <= Math.PI / 6 ? current : dir8(vx, vy);
 }
 function drawSprite(key, dir, frame, x, y, h) {
   const isDiag = DIAG_ROW[key] && dir in DIAG_ROW[key];
@@ -357,11 +368,11 @@ function poly(pts, water) { return { pts, water: !!water }; }
 // 背景画像の実物に合わせた当たり判定（屋外）
 const outdoorColliders = [
   // 茶楼本体（中央の入口通路 x690-750 だけ開ける）
-  rect(472, 96, 218, 362), rect(750, 96, 218, 362), rect(690, 96, 60, 322), // 脇の路地を通れる
+  rect(434, 96, 256, 362), rect(750, 96, 256, 362), rect(690, 96, 60, 322), // 茶楼本体（脇の路地も塞ぐ）
   rect(486, 482, 164, 40), rect(790, 482, 164, 40),        // 階段脇の花壇
   circ(622, 522, 16), circ(818, 522, 16),                  // 石灯籠
   // 左右の家
-  rect(64, 172, 238, 172), rect(1130, 196, 228, 180),
+  rect(52, 112, 262, 238), rect(1118, 152, 252, 232),
   // 茶楼を囲む塀・門
   rect(434, 300, 14, 184), rect(992, 300, 14, 184),
   rect(0, 478, 186, 88), rect(266, 478, 168, 88),
@@ -370,15 +381,15 @@ const outdoorColliders = [
   rect(0, 0, 430, 92), rect(1052, 0, 388, 108), rect(1296, 388, 144, 82),
   rect(0, 798, 152, 162),
   // 屋台・机（左下の市場）
-  rect(198, 700, 108, 96), rect(488, 700, 108, 96),
-  rect(248, 844, 104, 106), rect(414, 850, 94, 102),
+  rect(188, 688, 128, 118), rect(478, 688, 128, 118),
+  rect(238, 832, 124, 128), rect(404, 838, 114, 122),
   rect(410, 728, 64, 34), rect(294, 790, 58, 32),
   // 池（橋の上だけ通れる）
   ell(1004, 848, 164, 76), ell(1286, 776, 68, 34),
   // 木・茂み
-  circ(34, 262, 19), circ(318, 238, 19), circ(452, 188, 19),
-  circ(1138, 252, 19), circ(1372, 332, 19), circ(1076, 432, 19),
-  circ(902, 758, 19), circ(1362, 788, 19), circ(1382, 902, 19),
+  circ(34, 262, 32), circ(318, 238, 32), circ(452, 188, 32),
+  circ(1138, 252, 32), circ(1372, 332, 32), circ(1076, 432, 32),
+  circ(902, 758, 32), circ(1362, 788, 32), circ(1382, 902, 32),
   circ(840, 842, 20),
   // 大通りの提灯柱
   rect(608, 700, 10, 42), rect(822, 700, 10, 42),
@@ -387,16 +398,15 @@ const outdoorColliders = [
 const indoorColliders = [
   rect(0, 0, IN_W, 80), rect(0, 0, 28, IN_H), rect(IN_W - 28, 0, 28, IN_H),
   rect(0, IN_H - 28, 398, 28), rect(562, IN_H - 28, 398, 28), // 下壁（中央が出口）
-  rect(290, 188, 380, 42),                    // カウンター（足元だけ）
+  rect(284, 150, 392, 82),                    // カウンター
   rect(290, 142, 34, 50), rect(636, 142, 34, 50), // カウンター脇の台
   rect(328, 244, 24, 20), rect(384, 244, 24, 20), // カウンター前の丸椅子
   rect(552, 244, 24, 20), rect(608, 244, 24, 20),
-  rect(56, 100, 92, 96), rect(814, 100, 90, 96),  // 上部の棚（下の棚との間に通路）
-  rect(38, 224, 108, 128), rect(38, 380, 108, 128), // 左の棚（棚間28pxを通れる）
-  rect(902, 208, 28, 110), rect(900, 396, 30, 124), // 右の小棚（棚間を通れる）
-  rect(248, 364, 76, 70),                     // テーブル（左）
-  rect(754, 298, 78, 62),                     // テーブル（右上）
-  rect(596, 412, 82, 72),                     // テーブル（右下）
+  rect(38, 100, 110, 408), rect(814, 100, 90, 96),  // 左の棚（隙間も含め全体）
+  rect(896, 196, 36, 324),                    // 右の小棚（隙間も含め全体）
+  rect(240, 356, 92, 86),                     // テーブル（左）
+  rect(746, 290, 94, 78),                     // テーブル（右上）
+  rect(588, 404, 98, 88),                     // テーブル（右下）
   rect(210, 384, 24, 24), rect(348, 384, 24, 24), rect(280, 456, 24, 24),
   rect(710, 312, 24, 24), rect(856, 312, 24, 24), rect(766, 382, 24, 24),
   rect(552, 434, 24, 24), rect(702, 434, 24, 24), rect(626, 506, 24, 24),
@@ -405,20 +415,20 @@ const indoorColliders = [
 // 西の商店街（大通りは y450-560 あたりを横に走る）
 const westColliders = [
   // 上段の店・家
-  rect(38, 172, 262, 182),                    // 左の家
-  rect(482, 226, 234, 214),                   // 陶器店（店先の台まで）
-  rect(764, 240, 226, 204),                   // 布の店
-  rect(1136, 196, 220, 180),                  // 右の家
+  rect(25, 112, 288, 238),                    // 左の家
+  rect(468, 182, 262, 258),                   // 陶器店
+  rect(750, 212, 254, 232),                   // 布の店
+  rect(1122, 150, 248, 232),                  // 右の家
   // 塀
   rect(0, 378, 176, 88), rect(244, 378, 152, 88), rect(374, 260, 14, 126),
   rect(1234, 378, 206, 88),
   // 茶畑・崖（上部）
   rect(0, 0, 238, 112), rect(252, 0, 205, 78),
   poly([[930,0],[1440,0],[1440,238],[1230,238],[1080,150],[960,96]]),
-  circ(862, 146, 27),                          // 井戸
+  circ(862, 146, 42),                          // 井戸
   // 下段の店（屋根が大通りの南側にかかる）
-  rect(8, 606, 186, 182), rect(390, 590, 242, 206),
-  rect(792, 586, 254, 214), rect(1256, 600, 176, 182),
+  rect(0, 566, 202, 222), rect(376, 546, 270, 250),
+  rect(778, 542, 282, 258), rect(1244, 560, 196, 222),
   rect(156, 552, 92, 68),                     // 屋台
   rect(320, 596, 68, 32),                      // 机
   // 下端の建物・塀・茶畑
@@ -426,89 +436,88 @@ const westColliders = [
   rect(0, 858, 318, 42), rect(0, 902, 150, 58),
   rect(1278, 862, 162, 98),
   // 木・提灯柱・石灯籠
-  circ(34, 206, 19), circ(306, 196, 19), circ(492, 218, 19), circ(586, 156, 19),
-  circ(752, 258, 19), circ(980, 228, 19), circ(1128, 222, 19), circ(1392, 322, 19),
-  circ(232, 800, 19), circ(1092, 628, 19), circ(1092, 884, 19), circ(338, 904, 19),
+  circ(34, 206, 32), circ(306, 196, 32), circ(492, 218, 32), circ(586, 156, 32),
+  circ(752, 258, 32), circ(980, 228, 32), circ(1128, 222, 32), circ(1392, 322, 32),
+  circ(232, 800, 32), circ(1092, 628, 32), circ(1092, 884, 32), circ(338, 904, 32),
   circ(1136, 452, 15), circ(662, 622, 15),
-  seg(0, 838, 140, 838, 4), seg(1270, 838, 1440, 838, 4), // 柵
+  seg(0, 838, 140, 838, 10), seg(1270, 838, 1440, 838, 10), // 柵
 ];
 // 東の川辺と小さな神社（川は橋の上だけ渡れる）
 const eastColliders = [
-  rect(62, 170, 236, 172),                     // 左の家
+  rect(48, 108, 264, 240),                     // 左の家
   rect(0, 0, 240, 112), rect(262, 0, 240, 92),  // 茶畑（上部）
   rect(0, 772, 196, 58),                       // 茶畑（左下）
   seg(0, 800, 250, 800, 12), seg(0, 842, 250, 842, 12),
   seg(250, 920, 430, 850, 14), seg(300, 960, 500, 880, 14),
   // 川（中心線＋幅。橋の区間だけ通行可）
-  seg(1040, -40, 940, 130, 74, true), seg(940, 130, 852, 262, 74, true),
-  seg(852, 262, 792, 392, 72, true), seg(792, 392, 736, 522, 70, true),
-  seg(736, 522, 824, 646, 72, true), seg(824, 646, 986, 764, 78, true),
-  seg(986, 764, 1126, 884, 82, true), seg(1126, 884, 1210, 1000, 86, true),
+  seg(1040, -40, 940, 130, 90, true), seg(940, 130, 852, 262, 90, true),
+  seg(852, 262, 792, 392, 88, true), seg(792, 392, 736, 522, 86, true),
+  seg(736, 522, 824, 646, 88, true), seg(824, 646, 986, 764, 94, true),
+  seg(986, 764, 1126, 884, 98, true), seg(1126, 884, 1210, 1000, 102, true),
   // 神社・絵馬掛け・鳥居の柱・手水舎
-  rect(1124, 150, 232, 188),                    // 社
-  rect(968, 222, 84, 104),                    // 絵馬掛け
+  rect(1108, 84, 262, 254),                    // 社
+  rect(958, 200, 102, 138),                    // 絵馬掛け
   circ(928, 448, 19), circ(1016, 496, 19),     // 鳥居の柱
   circ(905, 428, 15), circ(1082, 306, 16), circ(1218, 386, 16), circ(1052, 520, 16),
   rect(1238, 404, 64, 40),                     // 手水舎
-  rect(1164, 572, 218, 216),                   // 水車小屋
+  rect(1148, 520, 248, 268),                   // 水車小屋
   rect(1130, 0, 310, 104),                     // 竹林（上部）
   rect(1360, 462, 80, 160),                    // 竹林（右）
   // 木・茂み・柵
-  circ(34, 206, 19), circ(306, 196, 19), circ(478, 248, 19), circ(456, 366, 19),
-  circ(596, 156, 19), circ(576, 462, 19), circ(884, 286, 19), circ(1118, 186, 19),
-  circ(1386, 352, 19), circ(1148, 542, 19), circ(1392, 726, 19),
-  circ(748, 772, 19), circ(884, 878, 19), circ(540, 940, 19),
-  seg(0, 462, 180, 462, 4), seg(274, 462, 414, 462, 4),
-  seg(0, 736, 182, 736, 4), seg(302, 736, 512, 736, 4),
+  circ(34, 206, 32), circ(306, 196, 32), circ(478, 248, 32), circ(456, 366, 32),
+  circ(596, 156, 32), circ(576, 462, 32), circ(884, 286, 32), circ(1118, 186, 32),
+  circ(1386, 352, 32), circ(1148, 542, 32), circ(1392, 726, 32),
+  circ(748, 772, 32), circ(884, 878, 32), circ(540, 940, 32),
+  seg(0, 462, 180, 462, 10), seg(274, 462, 414, 462, 10),
+  seg(0, 736, 182, 736, 10), seg(302, 736, 512, 736, 10),
 ];
 // 南の茶畑の丘（石畳の道が北から蛇行して下る）
 const southColliders = [
   rect(0, 0, 648, 92), rect(832, 0, 608, 92), // 遠景の山（道の入口だけ開ける）
-  rect(512, 382, 88, 38), circ(478, 392, 10), circ(634, 392, 10),                     // 東屋
-  rect(932, 332, 84, 140),                     // 風車
+  rect(442, 286, 228, 152),                     // 東屋（中には入れない）
+  rect(902, 282, 140, 190),                     // 風車
   // 小川（橋の区間だけ通行可）
-  seg(356, 404, 238, 448, 19, true), seg(238, 448, 172, 538, 19, true),
-  seg(172, 538, 196, 658, 19, true), seg(196, 658, 330, 718, 19, true),
-  seg(330, 718, 528, 788, 19, true), seg(528, 788, 648, 826, 19, true),
-  seg(816, 458, 928, 428, 18, true), seg(928, 428, 1014, 472, 18, true),
-  seg(1014, 472, 964, 560, 18, true), seg(964, 560, 922, 650, 18, true),
-  seg(922, 650, 1012, 718, 18, true), seg(1012, 718, 1064, 762, 18, true),
+  seg(356, 404, 238, 448, 26, true), seg(238, 448, 172, 538, 26, true),
+  seg(172, 538, 196, 658, 26, true), seg(196, 658, 330, 718, 26, true),
+  seg(330, 718, 528, 788, 26, true), seg(528, 788, 648, 826, 26, true),
+  seg(816, 458, 928, 428, 25, true), seg(928, 428, 1014, 472, 25, true),
+  seg(1014, 472, 964, 560, 25, true), seg(964, 560, 922, 650, 25, true),
+  seg(922, 650, 1012, 718, 25, true), seg(1012, 718, 1064, 762, 25, true),
   // 茶畑の畝（間や道は歩ける）
-  seg(0, 176, 214, 160, 11), seg(0, 222, 238, 206, 11), seg(0, 268, 258, 252, 11),
-  seg(0, 318, 306, 300, 11), seg(196, 128, 430, 196, 12), seg(250, 176, 500, 258, 12),
-  seg(310, 226, 560, 310, 12), seg(880, 196, 1160, 118, 12), seg(900, 248, 1210, 158, 12),
-  seg(930, 300, 1260, 206, 12), seg(1230, 196, 1440, 176, 11), seg(1210, 252, 1440, 232, 11),
-  seg(1190, 308, 1440, 288, 11), seg(1160, 364, 1400, 344, 11),
-  seg(238, 520, 392, 500, 12), seg(252, 566, 410, 546, 12),
-  seg(362, 558, 646, 542, 13), seg(350, 604, 654, 588, 13), seg(360, 650, 636, 634, 13),
-  seg(1040, 440, 1230, 520, 13), seg(1020, 500, 1200, 584, 13), seg(990, 560, 1160, 640, 13),
-  seg(764, 674, 986, 656, 12), seg(754, 720, 996, 702, 12),
-  seg(0, 664, 120, 650, 11), seg(0, 712, 130, 698, 11), seg(0, 770, 180, 740, 12),
-  seg(0, 824, 196, 792, 12),
-  seg(238, 786, 196, 960, 14), seg(312, 792, 282, 960, 14), seg(390, 800, 372, 960, 14),
-  seg(468, 810, 462, 960, 14), seg(546, 822, 552, 960, 14),
-  seg(952, 824, 1188, 902, 14), seg(1010, 796, 1236, 868, 14),
-  seg(1120, 724, 1330, 806, 14), seg(1160, 672, 1370, 748, 14),
+  seg(0, 176, 214, 160, 17), seg(0, 222, 238, 206, 17), seg(0, 268, 258, 252, 17),
+  seg(0, 318, 306, 300, 17), seg(196, 128, 430, 196, 18), seg(250, 176, 500, 258, 18),
+  seg(310, 226, 560, 310, 18), seg(880, 196, 1160, 118, 18), seg(900, 248, 1210, 158, 18),
+  seg(930, 300, 1260, 206, 18), seg(1230, 196, 1440, 176, 17), seg(1210, 252, 1440, 232, 17),
+  seg(1190, 308, 1440, 288, 17), seg(1160, 364, 1400, 344, 17),
+  seg(238, 520, 392, 500, 18), seg(252, 566, 410, 546, 18),
+  seg(362, 558, 646, 542, 19), seg(350, 604, 654, 588, 19), seg(360, 650, 636, 634, 19),
+  seg(1040, 440, 1230, 520, 19), seg(1020, 500, 1200, 584, 19), seg(990, 560, 1160, 640, 19),
+  seg(764, 674, 986, 656, 18), seg(754, 720, 996, 702, 18),
+  seg(0, 664, 120, 650, 17), seg(0, 712, 130, 698, 17), seg(0, 770, 180, 740, 18),
+  seg(0, 824, 196, 792, 18),
+  seg(238, 786, 196, 960, 20), seg(312, 792, 282, 960, 20), seg(390, 800, 372, 960, 20),
+  seg(468, 810, 462, 960, 20), seg(546, 822, 552, 960, 20),
+  seg(952, 824, 1188, 902, 20), seg(1010, 796, 1236, 868, 20),
+  seg(1120, 724, 1330, 806, 20), seg(1160, 672, 1370, 748, 20),
   // 木
-  circ(52, 300, 19), circ(118, 356, 19), circ(34, 424, 19), circ(416, 356, 19),
-  circ(676, 342, 19), circ(546, 128, 19), circ(606, 128, 19), circ(954, 82, 19),
-  circ(1272, 356, 19), circ(1348, 356, 19), circ(1320, 408, 19), circ(1404, 580, 19),
-  circ(828, 884, 19), circ(916, 926, 19), circ(1392, 884, 19), circ(64, 902, 19),
-  circ(158, 946, 19),
+  circ(52, 300, 32), circ(118, 356, 32), circ(34, 424, 32), circ(416, 356, 32),
+  circ(676, 342, 32), circ(546, 128, 32), circ(606, 128, 32), circ(954, 82, 32),
+  circ(1272, 356, 32), circ(1348, 356, 32), circ(1320, 408, 32), circ(1404, 580, 32),
+  circ(828, 884, 32), circ(916, 926, 32), circ(1392, 884, 32), circ(64, 902, 32),
+  circ(158, 946, 32),
 ];
 
 // 商店街の店内（共通: 壁・上部の棚・カウンター・左右の棚）
 const shopBaseColliders = [
   rect(0, 0, IN_W, 80), rect(0, 0, 28, IN_H), rect(IN_W - 28, 0, 28, IN_H),
   rect(0, IN_H - 28, 398, 28), rect(562, IN_H - 28, 398, 28), // 下壁（中央が出口）
-  rect(56, 100, 92, 96), rect(814, 100, 90, 96),  // 上部の棚（下の棚との間に通路）
-  rect(38, 224, 108, 128), rect(38, 380, 108, 128), // 左の棚（棚間28pxを通れる）
-  rect(902, 208, 28, 110), rect(900, 396, 30, 124), // 右の小棚（棚間を通れる）
+  rect(38, 100, 110, 408), rect(814, 100, 90, 96),  // 左の棚（隙間も含め全体）
+  rect(896, 196, 36, 324),                    // 右の小棚（隙間も含め全体）
   circ(58, 566, 18), circ(904, 566, 18),            // 植木・壺
 ];
 const potteryColliders = [
   ...shopBaseColliders,
-  rect(290, 188, 380, 42),                    // カウンター（足元だけ）
+  rect(284, 150, 392, 82),                    // カウンター
   rect(290, 142, 34, 50), rect(636, 142, 34, 50),
   rect(328, 244, 24, 20), rect(384, 244, 24, 20),
   rect(552, 244, 24, 20), rect(608, 244, 24, 20),
@@ -520,10 +529,10 @@ const potteryColliders = [
 ];
 const clothColliders = [
   ...shopBaseColliders,
-  rect(290, 188, 380, 42),                    // カウンター（足元だけ）
+  rect(284, 150, 392, 82),                    // カウンター
   rect(290, 142, 34, 50), rect(636, 142, 34, 50),
   rect(384, 244, 24, 20), rect(584, 244, 24, 20),
-  circ(178, 172, 19),
+  circ(178, 172, 32),
   rect(290, 300, 112, 60), rect(558, 300, 112, 60),   // 反物の台
   rect(290, 414, 112, 60), rect(558, 414, 112, 60),
   rect(770, 226, 82, 44),                      // 壁の布（布掛け）
@@ -533,11 +542,11 @@ const clothColliders = [
 ];
 const teawareColliders = [
   ...shopBaseColliders,
-  rect(290, 188, 380, 42),                    // カウンター（足元だけ）
+  rect(284, 150, 392, 82),                    // カウンター
   rect(290, 142, 34, 50), rect(636, 142, 34, 50),
   rect(328, 244, 24, 20), rect(384, 244, 24, 20),
   rect(552, 244, 24, 20), rect(608, 244, 24, 20),
-  circ(178, 172, 19), circ(188, 478, 17),
+  circ(178, 172, 32), circ(188, 478, 17),
   rect(244, 120, 42, 60), rect(674, 126, 42, 56),     // 上部の小棚
   rect(426, 314, 208, 46), rect(426, 430, 208, 46),   // 急須の陳列台
   rect(262, 350, 68, 64),                      // 左の机
@@ -547,10 +556,9 @@ const teawareColliders = [
 ];
 const sweetsColliders = [
   ...shopBaseColliders,
-  rect(290, 188, 380, 48),                    // カウンターとガラスケース（足元だけ）
+  rect(284, 150, 392, 88),                    // カウンターとガラスケース
   rect(290, 142, 34, 50), rect(636, 142, 34, 50),
-  circ(178, 172, 19),
-  rect(38, 230, 108, 108), rect(38, 386, 108, 108),   // 左のガラスケース
+  circ(178, 172, 32),
   rect(252, 340, 112, 84),                    // 中華菓子の台
   rect(594, 328, 122, 34), rect(594, 400, 122, 34),   // 菓子の台
   rect(772, 218, 58, 52), rect(818, 342, 52, 48),     // お茶の机
@@ -579,43 +587,6 @@ const MAPS = {
   sweets:  { w: IN_W, h: IN_H, name: "菓子店",   colliders: sweetsColliders,  bg: "#4a3520", bridges: [] },
 };
 
-/* 前景（奥行き）: 背景絵の切り抜きを足元y順に重ね描きする。
-   [x, y, w, h, 基準y] 基準yより奥（小さいy）のキャラはこの物の陰に隠れ、
-   手前（大きいy）ではキャラが前に出る。棚間・家具の奥・木の陰・建物の裏で効く。 */
-const OCCLUDERS = {
-  in: [[34,330,116,30,360],[34,370,116,34,404],[896,296,34,30,326],[892,388,38,34,422],
-       [52,174,100,30,204],[810,174,98,30,204],[284,178,392,54,232],
-       [240,356,92,86,442],[746,290,94,78,368],[588,404,98,88,492]],
-  pottery: [[34,330,116,30,360],[34,370,116,34,404],[896,296,34,30,326],[892,388,38,34,422],
-       [52,174,100,30,204],[810,174,98,30,204],[284,178,392,54,232],
-       [240,328,100,68,396],[240,434,100,68,502],[590,320,84,72,392],[590,434,84,72,506],
-       [754,264,54,98,362],[754,408,54,98,506]],
-  cloth: [[34,330,116,30,360],[34,370,116,34,404],[896,296,34,30,326],[892,388,38,34,422],
-       [52,174,100,30,204],[810,174,98,30,204],[284,178,392,54,232],
-       [282,292,128,76,368],[550,292,128,76,368],[282,406,128,76,482],[550,406,128,76,482],
-       [772,288,70,70,358],[772,402,70,70,472]],
-  teaware: [[34,330,116,30,360],[34,370,116,34,404],[896,296,34,30,326],[892,388,38,34,422],
-       [52,174,100,30,204],[810,174,98,30,204],[284,178,392,54,232],
-       [418,306,224,62,368],[418,422,224,62,484],[254,342,84,80,422],
-       [722,282,84,80,362],[732,424,84,72,496]],
-  sweets: [[34,316,116,30,346],[34,378,116,34,412],[896,296,34,30,326],[892,388,38,34,422],
-       [52,174,100,30,204],[810,174,98,30,204],[284,178,392,60,238],
-       [244,332,128,100,432],[586,320,138,48,368],[586,392,138,48,440]],
-  out: [[472,180,496,278,458],[52,112,262,238,350],[1118,152,252,232,384],
-       [188,688,128,118,806],[478,688,128,118,806],[238,832,124,128,960],[404,838,114,122,960],
-       [0,478,450,88,566],[990,478,450,88,566],
-       [838,690,128,110,800],[1290,700,150,110,810],[0,180,90,110,290],[270,180,96,110,290]],
-  west: [[468,182,262,258,440],[750,212,254,232,444],[25,112,288,238,350],[1122,150,248,232,382],
-       [376,546,270,250,796],[778,542,282,258,800],[0,566,202,222,788],[1244,560,196,222,782],
-       [146,536,112,92,628],[358,850,244,110,960],[832,850,228,110,960],
-       [520,60,140,150,210],[1010,520,160,150,670],[1060,830,90,130,960]],
-  east: [[1108,84,262,254,338],[958,200,102,138,338],[1148,520,248,268,788],[48,108,264,240,348],
-       [902,338,36,134,472],[982,388,36,120,508],[520,80,150,150,230],[420,300,150,170,470],[660,680,150,150,830],
-       [1080,430,170,140,570]],
-  south: [[442,230,228,112,438],[902,282,140,190,472],
-       [360,250,130,150,400],[610,250,120,150,400],[1190,280,220,170,450],
-       [0,780,220,180,960],[760,780,260,180,960],[1230,760,210,200,960]],
-};
 
 function distSeg(x, y, x1, y1, x2, y2) {
   const dx = x2 - x1, dy = y2 - y1;
@@ -1001,72 +972,6 @@ function drawBackground() {
   }
 }
 
-/* 前景の切り抜きを物の形に沿わせる: 矩形の縁から色の近い画素をたどって
-   地面・床を透過し、囲まれた穴は埋め、小さな破片は除く。
-   矩形のまま貼ると縁に草や石畳が付いて体が縦に切れて見えるため。 */
-const occCache = {};
-function buildOccluders(map) {
-  if (occCache[map]) return occCache[map];
-  const bg = bgImgs[map];
-  if (!bg.ready) return null;
-  const indoor = MAPS[map].w === IN_W;
-  const thr = indoor ? 10 : 20;
-  const list = [];
-  for (const [ox, oy, ow, oh, base] of (OCCLUDERS[map] || [])) {
-    const x = Math.max(0, ox), y = Math.max(0, oy);
-    const w = Math.min(ow, bg.img.width - x), h = Math.min(oh, bg.img.height - y);
-    if (w <= 0 || h <= 0) continue;
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-    const c = cv.getContext("2d", { willReadFrequently: true });
-    c.drawImage(bg.img, x, y, w, h, 0, 0, w, h);
-    const im = c.getImageData(0, 0, w, h), d = im.data;
-    const ground = new Uint8Array(w * h), stack = [];
-    const push = (i, j) => { const p = j * w + i; if (!ground[p]) { ground[p] = 1; stack.push(p); } };
-    for (let i = 0; i < w; i++) { push(i, 0); push(i, h - 1); }
-    for (let j = 0; j < h; j++) { push(0, j); push(w - 1, j); }
-    while (stack.length) {
-      const p = stack.pop(), i = p % w, j = (p / w) | 0, o = p * 4;
-      for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-        const ni = i + di, nj = j + dj;
-        if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
-        const np = nj * w + ni;
-        if (ground[np]) continue;
-        const no = np * 4;
-        if (Math.abs(d[no]-d[o]) + Math.abs(d[no+1]-d[o+1]) + Math.abs(d[no+2]-d[o+2]) < thr) push(ni, nj);
-      }
-    }
-    // 物の小片（30px未満の孤立成分）を除く
-    const seen = new Uint8Array(w * h);
-    for (let p = 0; p < w * h; p++) {
-      if (ground[p] || seen[p]) continue;
-      const comp = [p]; seen[p] = 1;
-      for (let k = 0; k < comp.length; k++) {
-        const q = comp[k], i = q % w, j = (q / w) | 0;
-        for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-          const ni = i + di, nj = j + dj;
-          if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
-          const np = nj * w + ni;
-          if (!ground[np] && !seen[np]) { seen[np] = 1; comp.push(np); }
-        }
-      }
-      if (comp.length < 30) for (const q of comp) ground[q] = 1;
-    }
-    // 縁を1px広げて輪郭の欠けを補う
-    const solid = new Uint8Array(w * h);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      if (ground[j * w + i]) continue;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const ni = i + di, nj = j + dj;
-        if (ni >= 0 && nj >= 0 && ni < w && nj < h) solid[nj * w + ni] = 1;
-      }
-    }
-    for (let p = 0; p < w * h; p++) if (!solid[p]) d[p * 4 + 3] = 0;
-    c.putImageData(im, 0, 0);
-    list.push({ x, y, w, h, base, cv });
-  }
-  occCache[map] = list;
-  return list;
-}
 function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = MAPS[currentMap].bg;
@@ -1075,26 +980,16 @@ function draw() {
   ctx.translate(VW / 2 - (cx + VW / scale / 2) * scale, VH / 2 - (cy + VH / scale / 2) * scale);
   ctx.scale(scale, scale);
   drawBackground();
-  // キャラと前景（棚・家具・木・建物の切り抜き）を足元y順に描画（奥行き）
+  // キャラを足元y順に描画
   const actors = npcs.filter(n => n.map === currentMap)
     .map(n => ({ key: n.id, x: n.x, y: n.y, dir: n.dir, frame: n.frame || 0, name: n.name, npc: n,
                  pose: dialoguePose(n) || n.pose || null, poseT: n.poseT || 0 }));
   actors.push({ key: "hero", x: hero.x, y: hero.y, dir: hero.dir, frame: hero.frame, name: "叶寿海",
                 pose: hero.sitting ? "sit" : null, poseT: hero.poseT, h: 92 });
-  const bg = bgImgs[currentMap];
-  const items = actors.map(a => ({ sortY: a.y, actor: a }));
-  for (const occ of (buildOccluders(currentMap) || [])) {
-    items.push({ sortY: occ.base, occ });
-  }
-  items.sort((a, b) => a.sortY - b.sortY);
+  actors.sort((a, b) => a.y - b.y);
   const near = nearestNpc();
   const plateQueue = [];
-  for (const item of items) {
-    if (item.occ) {
-      ctx.drawImage(item.occ.cv, item.occ.x, item.occ.y);
-      continue;
-    }
-    const a = item.actor;
+  for (const a of actors) {
     const isShopkeeper = a.npc && a.npc.kind === "shopkeeper";
     // 店員はカウンター奥でも座る／立つ／手を振る変化が分かるよう少し大きく描く
     const drawH = isShopkeeper ? 104 : (a.h || 92);
@@ -1102,6 +997,10 @@ function draw() {
     const drawY = a.y - (isShopkeeper && a.pose === "sleep" ? 12 : 0);
     if (a.pose) drawPose(a.key, a.pose, a.poseT, a.x, drawY, drawH);
     else drawSprite(a.key, a.dir, a.frame, a.x, a.y, drawH);
+    // 店員はカウンターの奥にいるので、カウンター前面を重ねて下半身を隠す
+    if (isShopkeeper && bgImgs[currentMap].ready) {
+      ctx.drawImage(bgImgs[currentMap].img, 284, 198, 392, 50, 284, 198, 392, 50);
+    }
     if (a.name) plateQueue.push(a);
   }
   const drawnPlates = [];
@@ -1172,7 +1071,7 @@ window.__game = { hero, npcs, dialoguePose, get map() { return currentMap; }, ge
   areaName: () => document.getElementById("areaName").textContent,
   talkLabel: () => talkBtn.textContent, stickVec: () => stickVec,
   spritesReady: () => Object.values(spriteImgs).filter(o => o.ready).length,
-  diagReady: () => Object.values(diagImgs).filter(o => o.ready).length, dir8,
+  diagReady: () => Object.values(diagImgs).filter(o => o.ready).length, dir8, dir8Hyst,
   poseReady: () => Object.values(poseImgs).reduce((s, p) => s + (p.common.ready ? 1 : 0) + (p.special.ready ? 1 : 0), 0),
   bgReady: () => Object.values(bgImgs).filter(o => o.ready).length };
 
@@ -1289,7 +1188,7 @@ function blocked(x, y) {
   const W = MAPS[currentMap].w;
   const H = MAPS[currentMap].h;
   if (x < 24 || x > W - 24 || y < 26 || y > H - 12) return true;
-  const hw = 10, hh = 7; // 足元の当たり（棚間などの隙間を通れる小ささ）
+  const hw = 14, hh = 9; // 足元の当たり（元の大きさ）
   const bridge = onBridge(x, y);
   for (const c of MAPS[currentMap].colliders) {
     if (c.water && bridge) continue;    // 橋の上では水の判定を外す
@@ -1354,7 +1253,7 @@ function updateWander(n, dt, points, speed) {
 function updateNpcs(dt) {
   // 歩き回るNPC（斜め歩行モーションを使う）
   updateWander(npcs[0], dt, [[432, 782], [480, 806]], 36);        // ベレー帽の子: 屋台前
-  updateWander(npcs[1], dt, [[766, 836], [838, 876]], 42);        // ヘッドホンの子: 池のそば
+  updateWander(npcs[1], dt, [[760, 830], [818, 860]], 42);        // ヘッドホンの子: 池のそば
   updateWander(npcs[2], dt, [[392, 432], [446, 460]], 36);        // 着物の店員さん: 茶楼店内
   for (const n of npcs) {
     if (!n.kind) continue;
@@ -1474,7 +1373,7 @@ function update(dt) {
   const mag = Math.min(1, len);
   vx = vx / len * mag; vy = vy / len * mag;
   // 向き: スティックの角度で8方向（斜め歩行モーションあり）
-  hero.dir = dir8(vx, vy);
+  hero.dir = dir8Hyst(vx, vy, hero.dir);
   const sp = 165; // 最高速度 px/s（スティックの倒し具合で比例）
   const ox = hero.x, oy = hero.y;
   const nx = hero.x + vx * sp * dt;
