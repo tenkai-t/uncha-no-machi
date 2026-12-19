@@ -288,7 +288,16 @@ const bgImgs = {};
 for (const k in BACKGROUNDS) bgImgs[k] = loadImage(BACKGROUNDS[k]);
 
 const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
-const DIAG_ROW = { downleft: 0, downright: 1, upleft: 2, upright: 3 }; // シートの行は左下・右下・左上・右上の順（絵で確認）
+/* 斜めシートの行割り当て（6人分それぞれ絵を拡大して確定。生成時の指定順どおり）
+   hero:     行0=右下(リボン右) 行1=左下(反転) 行2=右上 行3=左上(反転)
+   merchant: 行0=右下 行1=左下(顔が左向き) 行2=右上 行3=左上
+   boy:      行0=右下 行1=左下(イヤーカップ右・顔左向き) 行2=右上(カップ右) 行3=左上(カップ左)
+   waitress: 行0=右下 行1=左下(顔左向き) 行2=右上 行3=左上
+   knight:   行0=右下(白髪筋左) 行1=左下(白髪筋右・顔左向き) 行2=右上 行3=左上
+   umbrella: 行0=右下 行1=左下(顔左向き) 行2=右上 行3=左上 */
+const DIAG_ROW = {};
+for (const k of ["hero","merchant","boy","waitress","knight","umbrella"])
+  DIAG_ROW[k] = { downright: 0, downleft: 1, upright: 2, upleft: 3 };
 /* 移動ベクトルから8方向の向きを決める（角度の8分割） */
 function dir8(vx, vy) {
   const a = Math.atan2(vy, vx);              // 0=右、時計回り
@@ -296,9 +305,9 @@ function dir8(vx, vy) {
   return ["right", "downright", "down", "downleft", "left", "upleft", "up", "upright"][(sector + 8) % 8];
 }
 function drawSprite(key, dir, frame, x, y, h) {
-  const isDiag = dir in DIAG_ROW;
+  const isDiag = DIAG_ROW[key] && dir in DIAG_ROW[key];
   const spr = isDiag && diagImgs[key] && diagImgs[key].ready ? diagImgs[key] : spriteImgs[key];
-  const row = isDiag && spr === diagImgs[key] ? DIAG_ROW[dir]
+  const row = isDiag && spr === diagImgs[key] ? DIAG_ROW[key][dir]
     : DIR_ROW[isDiag ? (dir.startsWith("down") ? "down" : "up") : dir];
   // 影
   ctx.fillStyle = "rgba(0,0,0,.22)";
@@ -991,6 +1000,73 @@ function drawBackground() {
     ctx.fillRect(0, 0, W, H);
   }
 }
+
+/* 前景の切り抜きを物の形に沿わせる: 矩形の縁から色の近い画素をたどって
+   地面・床を透過し、囲まれた穴は埋め、小さな破片は除く。
+   矩形のまま貼ると縁に草や石畳が付いて体が縦に切れて見えるため。 */
+const occCache = {};
+function buildOccluders(map) {
+  if (occCache[map]) return occCache[map];
+  const bg = bgImgs[map];
+  if (!bg.ready) return null;
+  const indoor = MAPS[map].w === IN_W;
+  const thr = indoor ? 10 : 20;
+  const list = [];
+  for (const [ox, oy, ow, oh, base] of (OCCLUDERS[map] || [])) {
+    const x = Math.max(0, ox), y = Math.max(0, oy);
+    const w = Math.min(ow, bg.img.width - x), h = Math.min(oh, bg.img.height - y);
+    if (w <= 0 || h <= 0) continue;
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const c = cv.getContext("2d", { willReadFrequently: true });
+    c.drawImage(bg.img, x, y, w, h, 0, 0, w, h);
+    const im = c.getImageData(0, 0, w, h), d = im.data;
+    const ground = new Uint8Array(w * h), stack = [];
+    const push = (i, j) => { const p = j * w + i; if (!ground[p]) { ground[p] = 1; stack.push(p); } };
+    for (let i = 0; i < w; i++) { push(i, 0); push(i, h - 1); }
+    for (let j = 0; j < h; j++) { push(0, j); push(w - 1, j); }
+    while (stack.length) {
+      const p = stack.pop(), i = p % w, j = (p / w) | 0, o = p * 4;
+      for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+        const np = nj * w + ni;
+        if (ground[np]) continue;
+        const no = np * 4;
+        if (Math.abs(d[no]-d[o]) + Math.abs(d[no+1]-d[o+1]) + Math.abs(d[no+2]-d[o+2]) < thr) push(ni, nj);
+      }
+    }
+    // 物の小片（30px未満の孤立成分）を除く
+    const seen = new Uint8Array(w * h);
+    for (let p = 0; p < w * h; p++) {
+      if (ground[p] || seen[p]) continue;
+      const comp = [p]; seen[p] = 1;
+      for (let k = 0; k < comp.length; k++) {
+        const q = comp[k], i = q % w, j = (q / w) | 0;
+        for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const ni = i + di, nj = j + dj;
+          if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+          const np = nj * w + ni;
+          if (!ground[np] && !seen[np]) { seen[np] = 1; comp.push(np); }
+        }
+      }
+      if (comp.length < 30) for (const q of comp) ground[q] = 1;
+    }
+    // 縁を1px広げて輪郭の欠けを補う
+    const solid = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      if (ground[j * w + i]) continue;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ni = i + di, nj = j + dj;
+        if (ni >= 0 && nj >= 0 && ni < w && nj < h) solid[nj * w + ni] = 1;
+      }
+    }
+    for (let p = 0; p < w * h; p++) if (!solid[p]) d[p * 4 + 3] = 0;
+    c.putImageData(im, 0, 0);
+    list.push({ x, y, w, h, base, cv });
+  }
+  occCache[map] = list;
+  return list;
+}
 function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = MAPS[currentMap].bg;
@@ -1007,16 +1083,15 @@ function draw() {
                 pose: hero.sitting ? "sit" : null, poseT: hero.poseT, h: 92 });
   const bg = bgImgs[currentMap];
   const items = actors.map(a => ({ sortY: a.y, actor: a }));
-  for (const [ox, oy, ow, oh, base] of (OCCLUDERS[currentMap] || [])) {
-    items.push({ sortY: base, occ: [ox, oy, ow, oh] });
+  for (const occ of (buildOccluders(currentMap) || [])) {
+    items.push({ sortY: occ.base, occ });
   }
   items.sort((a, b) => a.sortY - b.sortY);
   const near = nearestNpc();
   const plateQueue = [];
   for (const item of items) {
     if (item.occ) {
-      const [ox, oy, ow, oh] = item.occ;
-      if (bg.ready) ctx.drawImage(bg.img, ox, oy, ow, oh, ox, oy, ow, oh);
+      ctx.drawImage(item.occ.cv, item.occ.x, item.occ.y);
       continue;
     }
     const a = item.actor;
